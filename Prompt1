@@ -110,9 +110,9 @@ if show_sl_tp and (long_ok or short_ok)
     _tp1 = long_ok ? tp1_l : tp1_s
     _tp2 = long_ok ? tp2_l : tp2_s
     _rr  = long_ok ? rr_l  : rr_s
-    ln_sl  := line.new(bar_index, _sl,  bar_index + 20, _sl,  color=color.red,   width=1, style=line.style_dashed, extend=line.extend_right)
-    ln_tp1 := line.new(bar_index, _tp1, bar_index + 20, _tp1, color=color.lime,  width=1, style=line.style_dashed, extend=line.extend_right)
-    ln_tp2 := line.new(bar_index, _tp2, bar_index + 20, _tp2, color=color.green, width=2, style=line.style_dashed, extend=line.extend_right)
+    ln_sl  := line.new(bar_index, _sl,  bar_index + 60, _sl,  color=color.red,   width=1, style=line.style_dashed)
+    ln_tp1 := line.new(bar_index, _tp1, bar_index + 60, _tp1, color=color.lime,  width=1, style=line.style_dashed)
+    ln_tp2 := line.new(bar_index, _tp2, bar_index + 60, _tp2, color=color.green, width=2, style=line.style_dashed)
     lb_sl  := label.new(bar_index + 1, _sl,  "SL "  + str.tostring(math.round(_sl,  2)), color=color.new(color.red,   80), textcolor=color.red,   style=label.style_label_left, size=size.small)
     lb_tp1 := label.new(bar_index + 1, _tp1, "TP1 " + str.tostring(math.round(_tp1, 2)) + "  R:R " + str.tostring(math.round(_rr, 2)), color=color.new(color.lime, 80), textcolor=color.lime, style=label.style_label_left, size=size.small)
     lb_tp2 := label.new(bar_index + 1, _tp2, "TP2 " + str.tostring(math.round(_tp2, 2)), color=color.new(color.green, 80), textcolor=color.green, style=label.style_label_left, size=size.small)
