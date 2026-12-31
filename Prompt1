@@ -1,43 +1,42 @@
 //@version=5
-indicator("Gold Scalp — XAUUSD/MCX Dashboard", overlay=true, max_bars_back=500)
+indicator("Gold Scalp - XAUUSD/MCX Dashboard", overlay=true, max_bars_back=500)
 
 // ── INPUTS ───────────────────────────────────────────────────────────────────
 grp_r = "Risk (INR)"
-capital_inr = input.float(200000, "Capital (₹)",      group=grp_r, step=10000, minval=10000)
-risk_pct    = input.float(0.5,    "Risk % per Scalp", group=grp_r, step=0.1, minval=0.1, maxval=2.0) / 100
-usd_inr     = input.float(84.0,   "USD/INR Rate",     group=grp_r, step=0.25, tooltip="Update daily from your broker feed")
+capital_inr = input.float(200000, "Capital INR",        group=grp_r, step=10000, minval=10000)
+risk_pct    = input.float(0.5,    "Risk % per Scalp",   group=grp_r, step=0.1, minval=0.1, maxval=2.0) / 100
+usd_inr     = input.float(84.0,   "USD/INR Rate",       group=grp_r, step=0.25, tooltip="Update daily")
 
 grp_a = "ATR Multipliers (5M)"
-sl_mult  = input.float(1.5, "SL  × ATR", group=grp_a, step=0.1, minval=0.5)
-tp1_mult = input.float(2.5, "TP1 × ATR", group=grp_a, step=0.1)
-tp2_mult = input.float(4.0, "TP2 × ATR", group=grp_a, step=0.1)
+sl_mult  = input.float(1.5, "SL x ATR",  group=grp_a, step=0.1, minval=0.5)
+tp1_mult = input.float(2.5, "TP1 x ATR", group=grp_a, step=0.1)
+tp2_mult = input.float(4.0, "TP2 x ATR", group=grp_a, step=0.1)
 
 grp_ma = "Moving Averages"
 fast_len = input.int(20, "Fast EMA", group=grp_ma, minval=5)
 slow_len = input.int(50, "Slow EMA", group=grp_ma, minval=10)
 
-// Session: London-NY overlap IST 18:30-22:55  →  UTC 13:00-17:25
+// Session: London-NY overlap IST 18:30-22:55 = UTC 13:00-17:25
 grp_s = "Session Window (UTC HHMM)"
 sess_open  = input.int(1300, "Open",  group=grp_s, minval=0, maxval=2359)
 sess_close = input.int(1725, "Close", group=grp_s, minval=0, maxval=2359)
 
 grp_v = "Visuals"
-show_sl_tp = input.bool(true,  "Draw SL / TP lines",      group=grp_v)
-show_tbl   = input.bool(true,  "Show dashboard table",    group=grp_v)
-show_sess  = input.bool(true,  "Shade session background", group=grp_v)
+show_sl_tp = input.bool(true, "Draw SL / TP lines",       group=grp_v)
+show_tbl   = input.bool(true, "Show dashboard table",     group=grp_v)
+show_sess  = input.bool(true, "Shade session background", group=grp_v)
 
 // ── MULTI-TIMEFRAME DATA ──────────────────────────────────────────────────────
-// 1H bias
-[c1h, ema20_1h, ema50_1h] = request.security(syminfo.tickerid, "60",
-    [close, ta.ema(close, fast_len), ta.ema(close, slow_len)],
-    lookahead=barmerge.lookahead_off)
+// 1H bias - individual calls to avoid tuple multi-line parser issues
+c1h      = request.security(syminfo.tickerid, "60", close,                    lookahead=barmerge.lookahead_off)
+ema20_1h = request.security(syminfo.tickerid, "60", ta.ema(close, fast_len),  lookahead=barmerge.lookahead_off)
+ema50_1h = request.security(syminfo.tickerid, "60", ta.ema(close, slow_len),  lookahead=barmerge.lookahead_off)
 
 // 15M structure
-[c15m, ema20_15m] = request.security(syminfo.tickerid, "15",
-    [close, ta.ema(close, fast_len)],
-    lookahead=barmerge.lookahead_off)
+c15m     = request.security(syminfo.tickerid, "15", close,                   lookahead=barmerge.lookahead_off)
+ema20_15m = request.security(syminfo.tickerid, "15", ta.ema(close, fast_len), lookahead=barmerge.lookahead_off)
 
-// 5M (current chart — recommend pinning chart to 5M)
+// 5M (pin chart to 5M)
 atr14    = ta.atr(14)
 vwap_val = ta.vwap(hlc3)
 ema20_5m = ta.ema(close, fast_len)
@@ -45,55 +44,47 @@ ema20_5m = ta.ema(close, fast_len)
 // ── BIAS LOGIC ────────────────────────────────────────────────────────────────
 bias_bull = ema20_1h > ema50_1h and c1h > ema20_1h
 bias_bear = ema20_1h < ema50_1h and c1h < ema20_1h
-// 15M confirmation
 conf_bull = c15m > ema20_15m
 conf_bear = c15m < ema20_15m
 
 // ── SESSION FILTER ────────────────────────────────────────────────────────────
-hhmm_utc  = hour(time, "UTC") * 100 + minute(time, "UTC")
+hhmm_utc   = hour(time, "UTC") * 100 + minute(time, "UTC")
 in_session = hhmm_utc >= sess_open and hhmm_utc <= sess_close
 
 // ── ENTRY TRIGGERS (5M ENGULFING) ────────────────────────────────────────────
-bull_engulf = close > open and                // current bar is bullish
-              close[1] < open[1] and          // prev bar is bearish
-              close > open[1] and             // body engulfs prev body
-              open  < close[1]
-
-bear_engulf = close < open and
-              close[1] > open[1] and
-              close < open[1] and
-              open  > close[1]
+bull_engulf = close > open and close[1] < open[1] and close > open[1] and open < close[1]
+bear_engulf = close < open and close[1] > open[1] and close < open[1] and open > close[1]
 
 long_ok  = bias_bull and conf_bull and bull_engulf and close > vwap_val and in_session
 short_ok = bias_bear and conf_bear and bear_engulf and close < vwap_val and in_session
 
-// ── SL / TP CALCULATION ───────────────────────────────────────────────────────
-sl_l   = close - atr14 * sl_mult
-tp1_l  = close + atr14 * tp1_mult
-tp2_l  = close + atr14 * tp2_mult
+// ── SL / TP ───────────────────────────────────────────────────────────────────
+sl_l  = close - atr14 * sl_mult
+tp1_l = close + atr14 * tp1_mult
+tp2_l = close + atr14 * tp2_mult
 
-sl_s   = close + atr14 * sl_mult
-tp1_s  = close - atr14 * tp1_mult
-tp2_s  = close - atr14 * tp2_mult
+sl_s  = close + atr14 * sl_mult
+tp1_s = close - atr14 * tp1_mult
+tp2_s = close - atr14 * tp2_mult
 
-rr_l   = (tp1_l - close) / (close - sl_l)
-rr_s   = (close - tp1_s) / (sl_s - close)
+rr_l = (tp1_l - close) / (close - sl_l)
+rr_s = (close - tp1_s) / (sl_s - close)
 
 // ── MCX LOT SIZE ESTIMATE ─────────────────────────────────────────────────────
-// XAUUSD (USD/oz) → INR/10g: multiply by usd_inr × 10 / 31.1035
-// GOLDM 1 lot = 100g → 10 × 10g units → ₹1/10g move = ₹10 P&L/lot
-max_risk_inr   = capital_inr * risk_pct
-stop_usd       = atr14 * sl_mult
-stop_inr_10g   = stop_usd * usd_inr * 10.0 / 31.1035
-stop_inr_lot   = stop_inr_10g * 10.0          // 1 lot = 10 × 10g units
-lots           = math.floor(max_risk_inr / stop_inr_lot)
-lots_safe      = math.max(lots, 0)
+// XAUUSD (USD/oz) -> GOLDM (INR/10g): price * usd_inr * 10 / 31.1035
+// 1 GOLDM lot = 100g = 10 x 10g units; Rs.1/10g move = Rs.10 P&L per lot
+max_risk_inr  = capital_inr * risk_pct
+stop_usd      = atr14 * sl_mult
+stop_inr_10g  = stop_usd * usd_inr * 10.0 / 31.1035
+stop_inr_lot  = stop_inr_10g * 10.0
+lots_raw      = math.floor(max_risk_inr / stop_inr_lot)
+lots_safe     = math.max(lots_raw, 0)
 
 // ── PLOTS ─────────────────────────────────────────────────────────────────────
-plot(vwap_val,  "VWAP",        color=color.orange,              linewidth=1)
-plot(ema20_1h,  "1H EMA20",    color=color.new(color.blue, 50), linewidth=1)
-plot(ema20_15m, "15M EMA20",   color=color.new(color.teal, 50), linewidth=1)
-plot(ema20_5m,  "5M EMA20",    color=color.new(color.gray, 50), linewidth=1)
+plot(vwap_val,  "VWAP",     color=color.orange,              linewidth=1)
+plot(ema20_1h,  "1H EMA20", color=color.new(color.blue, 50), linewidth=1)
+plot(ema20_15m, "15M EMA20",color=color.new(color.teal, 50), linewidth=1)
+plot(ema20_5m,  "5M EMA20", color=color.new(color.gray, 50), linewidth=1)
 
 plotshape(long_ok,  "LONG",  shape.triangleup,   location.belowbar, color.lime, size=size.normal)
 plotshape(short_ok, "SHORT", shape.triangledown, location.abovebar, color.red,  size=size.normal)
@@ -101,87 +92,53 @@ plotshape(short_ok, "SHORT", shape.triangledown, location.abovebar, color.red,  
 bgcolor(show_sess and in_session ? color.new(color.aqua, 93) : na, title="Session")
 
 // ── DYNAMIC SL/TP LINES (last signal only) ───────────────────────────────────
-var line ln_sl   = na
-var line ln_tp1  = na
-var line ln_tp2  = na
+var line ln_sl  = na
+var line ln_tp1 = na
+var line ln_tp2 = na
 var label lb_sl  = na
 var label lb_tp1 = na
 var label lb_tp2 = na
 
-f_del() =>
+if show_sl_tp and (long_ok or short_ok)
     line.delete(ln_sl)
     line.delete(ln_tp1)
     line.delete(ln_tp2)
     label.delete(lb_sl)
     label.delete(lb_tp1)
     label.delete(lb_tp2)
-
-if show_sl_tp and (long_ok or short_ok)
-    f_del()
     _sl  = long_ok ? sl_l  : sl_s
     _tp1 = long_ok ? tp1_l : tp1_s
     _tp2 = long_ok ? tp2_l : tp2_s
     _rr  = long_ok ? rr_l  : rr_s
-    ln_sl  := line.new(bar_index, _sl,  bar_index + 20, _sl,  color=color.red,    width=1, style=line.style_dashed, extend=line.extend_right)
-    ln_tp1 := line.new(bar_index, _tp1, bar_index + 20, _tp1, color=color.lime,   width=1, style=line.style_dashed, extend=line.extend_right)
-    ln_tp2 := line.new(bar_index, _tp2, bar_index + 20, _tp2, color=color.green,  width=2, style=line.style_dashed, extend=line.extend_right)
-    lb_sl  := label.new(bar_index + 1, _sl,  "SL "  + str.tostring(math.round(_sl, 2)),  color=color.new(color.red,  80), textcolor=color.red,   style=label.style_label_left, size=size.small)
-    lb_tp1 := label.new(bar_index + 1, _tp1, "TP1 " + str.tostring(math.round(_tp1, 2)) + "  R:R " + str.tostring(math.round(_rr, 2)), color=color.new(color.lime, 80), textcolor=color.lime,  style=label.style_label_left, size=size.small)
-    lb_tp2 := label.new(bar_index + 1, _tp2, "TP2 " + str.tostring(math.round(_tp2, 2)), color=color.new(color.green,80), textcolor=color.green, style=label.style_label_left, size=size.small)
+    ln_sl  := line.new(bar_index, _sl,  bar_index + 20, _sl,  color=color.red,   width=1, style=line.style_dashed, extend=line.extend_right)
+    ln_tp1 := line.new(bar_index, _tp1, bar_index + 20, _tp1, color=color.lime,  width=1, style=line.style_dashed, extend=line.extend_right)
+    ln_tp2 := line.new(bar_index, _tp2, bar_index + 20, _tp2, color=color.green, width=2, style=line.style_dashed, extend=line.extend_right)
+    lb_sl  := label.new(bar_index + 1, _sl,  "SL "  + str.tostring(math.round(_sl,  2)), color=color.new(color.red,   80), textcolor=color.red,   style=label.style_label_left, size=size.small)
+    lb_tp1 := label.new(bar_index + 1, _tp1, "TP1 " + str.tostring(math.round(_tp1, 2)) + "  R:R " + str.tostring(math.round(_rr, 2)), color=color.new(color.lime, 80), textcolor=color.lime, style=label.style_label_left, size=size.small)
+    lb_tp2 := label.new(bar_index + 1, _tp2, "TP2 " + str.tostring(math.round(_tp2, 2)), color=color.new(color.green, 80), textcolor=color.green, style=label.style_label_left, size=size.small)
 
 // ── DASHBOARD TABLE ───────────────────────────────────────────────────────────
-var table tbl = table.new(position.top_right, 2, 11,
-    bgcolor        = color.new(color.black, 75),
-    border_color   = color.new(color.gray, 60),
-    border_width   = 1,
-    frame_color    = color.new(color.gray, 40),
-    frame_width    = 1)
-
-HDRC = color.new(color.gray, 50)
-TXTC = color.white
-GRNC = color.lime
-REDC = color.red
-YLWC = color.yellow
+var table tbl = table.new(position.top_right, 2, 11, bgcolor=color.new(color.black, 75), border_color=color.new(color.gray, 60), border_width=1, frame_color=color.new(color.gray, 40), frame_width=1)
 
 f_row(r, lbl, val, vc) =>
-    table.cell(tbl, 0, r, lbl, text_color=TXTC, text_size=size.small, bgcolor=HDRC)
-    table.cell(tbl, 1, r, val, text_color=vc,   text_size=size.small)
+    table.cell(tbl, 0, r, lbl, text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 50))
+    table.cell(tbl, 1, r, val, text_color=vc,          text_size=size.small)
 
 if show_tbl and barstate.islast
-    table.cell(tbl, 0, 0, "GOLD SCALP", text_color=YLWC, text_size=size.small, bgcolor=color.new(color.black, 40))
-    table.cell(tbl, 1, 0, syminfo.ticker, text_color=YLWC, text_size=size.small, bgcolor=color.new(color.black, 40))
-
-    f_row(1, "1H Bias",
-        bias_bull ? "BULLISH" : bias_bear ? "BEARISH" : "RANGING",
-        bias_bull ? GRNC : bias_bear ? REDC : YLWC)
-
-    f_row(2, "15M Struct",
-        conf_bull ? "ABOVE EMA" : "BELOW EMA",
-        conf_bull ? GRNC : REDC)
-
-    f_row(3, "Session",
-        in_session ? "ACTIVE (LN-NY)" : "CLOSED",
-        in_session ? GRNC : REDC)
-
-    f_row(4, "VWAP",      str.tostring(math.round(vwap_val, 2)), color.orange)
-    f_row(5, "ATR(14)",   str.tostring(math.round(atr14, 2)),    TXTC)
-
-    f_row(6, "Capital",   "₹" + str.tostring(math.round(capital_inr)),  TXTC)
-    f_row(7, "Max Risk",  "₹" + str.tostring(math.round(max_risk_inr)), YLWC)
-    f_row(8, "Stop (USD)","$"  + str.tostring(math.round(stop_usd, 2)), TXTC)
-    f_row(9, "Stop (INR/lot)", "₹" + str.tostring(math.round(stop_inr_lot)), TXTC)
-    f_row(10, "GOLDM Lots", lots_safe == 0 ? "0 (risk too high)" : str.tostring(lots_safe),
-        lots_safe == 0 ? REDC : GRNC)
+    table.cell(tbl, 0, 0, "GOLD SCALP",    text_color=color.yellow, text_size=size.small, bgcolor=color.new(color.black, 40))
+    table.cell(tbl, 1, 0, syminfo.ticker,  text_color=color.yellow, text_size=size.small, bgcolor=color.new(color.black, 40))
+    f_row(1,  "1H Bias",       bias_bull ? "BULLISH" : bias_bear ? "BEARISH" : "RANGING",    bias_bull ? color.lime : bias_bear ? color.red : color.yellow)
+    f_row(2,  "15M Struct",    conf_bull ? "ABOVE EMA" : "BELOW EMA",                        conf_bull ? color.lime : color.red)
+    f_row(3,  "Session",       in_session ? "ACTIVE LN-NY" : "CLOSED",                       in_session ? color.lime : color.red)
+    f_row(4,  "VWAP",          str.tostring(math.round(vwap_val, 2)),                         color.orange)
+    f_row(5,  "ATR(14)",       str.tostring(math.round(atr14, 2)),                            color.white)
+    f_row(6,  "Capital",       "Rs." + str.tostring(math.round(capital_inr)),                 color.white)
+    f_row(7,  "Max Risk",      "Rs." + str.tostring(math.round(max_risk_inr)),                color.yellow)
+    f_row(8,  "Stop USD",      "$"   + str.tostring(math.round(stop_usd, 2)),                 color.white)
+    f_row(9,  "Stop INR/lot",  "Rs." + str.tostring(math.round(stop_inr_lot)),                color.white)
+    f_row(10, "GOLDM Lots",    lots_safe == 0 ? "0 - risk too high" : str.tostring(lots_safe), lots_safe == 0 ? color.red : color.lime)
 
 // ── ALERTS ────────────────────────────────────────────────────────────────────
-alertcondition(long_ok,
-    "GOLD LONG — MCX Entry",
-    "GOLDM LONG signal: 1H bullish | 15M above EMA | 5M bullish engulf above VWAP | In session")
-
-alertcondition(short_ok,
-    "GOLD SHORT — MCX Entry",
-    "GOLDM SHORT signal: 1H bearish | 15M below EMA | 5M bearish engulf below VWAP | In session")
-
-alertcondition(long_ok or short_ok,
-    "GOLD — Any Signal",
-    "GOLDM signal fired — check dashboard for direction and lot size")
+alertcondition(long_ok,  "GOLD LONG - MCX Entry",  "GOLDM LONG: 1H bullish | 15M above EMA | 5M engulf above VWAP | In session")
+alertcondition(short_ok, "GOLD SHORT - MCX Entry", "GOLDM SHORT: 1H bearish | 15M below EMA | 5M engulf below VWAP | In session")
+alertcondition(long_ok or short_ok, "GOLD - Any Signal", "GOLDM signal fired - check dashboard for direction and lot size")
